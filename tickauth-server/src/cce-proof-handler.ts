@@ -9,6 +9,7 @@ import {
 
 import type { CceChallengeStore } from "./cce-challenge-store";
 import type { CapsuleStore } from "./store";
+import { cceRequestPolicy } from './cce-request-policy';
 
 export interface CreateCceProofHandlerOptions {
   challengeStore: CceChallengeStore;
@@ -28,6 +29,8 @@ export interface CreateCceProofHandlerOptions {
     sub?: string;
     kid: string;
   }) => Promise<string | null>;
+  /** Prototype-only opt-in to self-asserted keys; default requires a trusted resolver. */
+  allowEmbeddedSubjectKey?: boolean;
   defaultTtlSeconds?: number;
   defaultCapsuleMode?: "SINGLE_USE" | "SESSION";
   includeCapsuleInResponse?: boolean;
@@ -63,12 +66,17 @@ export function createCceProofHandler(options: CreateCceProofHandlerOptions) {
     defaultTtlSeconds = 60,
     defaultCapsuleMode = "SINGLE_USE",
     includeCapsuleInResponse = false,
+    allowEmbeddedSubjectKey = false,
   } = options;
+
+  if (!resolveTrustedSubjectKey && !allowEmbeddedSubjectKey) throw new Error('A trusted subject-key resolver is required');
+  if (!Number.isSafeInteger(defaultTtlSeconds) || defaultTtlSeconds <= 0
+    || !['SINGLE_USE','SESSION'].includes(defaultCapsuleMode)) throw new Error('Invalid CCE issuance policy');
 
   return async function cceProofHandler(
     body: unknown,
   ): Promise<CceProofHandlerResponse> {
-    if (!body || typeof body !== "object") {
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
       return {
         status: 400,
         body: {
@@ -80,7 +88,7 @@ export function createCceProofHandler(options: CreateCceProofHandlerOptions) {
     }
 
     const input = body as Partial<CceProofIssueRequest>;
-    if (!input.proof || typeof input.proof !== "object") {
+    if (!input.proof || typeof input.proof !== "object" || Array.isArray(input.proof)) {
       return {
         status: 400,
         body: {
@@ -93,7 +101,7 @@ export function createCceProofHandler(options: CreateCceProofHandlerOptions) {
 
     const proof = input.proof as TickAuthProof;
     const challengeId = input.challenge_id ?? proof.challenge?.id;
-    if (!challengeId) {
+    if (typeof challengeId !== 'string' || !challengeId.trim()) {
       return {
         status: 400,
         body: {
@@ -138,6 +146,10 @@ export function createCceProofHandler(options: CreateCceProofHandlerOptions) {
       };
     }
 
+    let policy: ReturnType<typeof cceRequestPolicy>;
+    try { policy = cceRequestPolicy(body as Record<string, unknown>, challenge, defaultTtlSeconds, defaultCapsuleMode); }
+    catch (error) { return { status: 400, body: { ok: false, error: 'POLICY_EXCEEDED', message: (error as Error).message } }; }
+
     let trustedSubjectPublicKeyHex: string | undefined;
     if (resolveTrustedSubjectKey) {
       trustedSubjectPublicKeyHex =
@@ -179,31 +191,20 @@ export function createCceProofHandler(options: CreateCceProofHandlerOptions) {
       };
     }
 
-    const consumed = await challengeStore.consume(challengeId);
-    if (!consumed) {
-      return {
-        status: 409,
-        body: {
-          ok: false,
-          error: "CHALLENGE_CONSUMED",
-          message: "Challenge was already consumed",
-        },
-      };
-    }
-
+    // Prepare/sign before the irreversible one-time claim. A signing/config error
+    // must not consume a valid challenge. Only the winner returns its capsule.
     const capsule = await issueCceCapsule({
       proof,
       challenge,
       issuerIdentity,
-      ttlSeconds: input.ttlSeconds ?? defaultTtlSeconds,
-      mode: input.mode ?? defaultCapsuleMode,
-      scope: input.scope,
-      constraints: input.constraints,
-      policyHash: input.policyHash,
+      ...policy,
       trustedSubjectPublicKeyHex,
       requireTrustedSubjectKey: Boolean(resolveTrustedSubjectKey),
       skipProofVerification: true,
     });
+
+    const consumed = await challengeStore.consume(challengeId);
+    if (!consumed) return { status: 409, body: { ok: false, error: 'CHALLENGE_CONSUMED', message: 'Challenge was already consumed or expired' } };
 
     if (capsuleStore) {
       const nowIso = new Date(capsule.iat * 1000).toISOString();

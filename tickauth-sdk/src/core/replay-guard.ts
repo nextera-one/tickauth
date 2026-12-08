@@ -22,6 +22,7 @@ export class ReplayGuard {
    * @param ttlMs - Time-to-live for nonce entries (default: 5 minutes)
    */
   constructor(ttlMs: number = 5 * 60 * 1000) {
+    if (!Number.isSafeInteger(ttlMs) || ttlMs <= 0) throw new Error('ReplayGuard TTL must be a positive safe integer');
     this.ttlMs = ttlMs;
   }
 
@@ -32,16 +33,19 @@ export class ReplayGuard {
    * @param nonce - The nonce to check
    * @returns true if this is a new (valid) nonce, false if replay detected
    */
-  check(nonce: string): boolean {
+  check(nonce: string, minimumTtlMs = 0): boolean {
+    if (!Number.isSafeInteger(minimumTtlMs) || minimumTtlMs < 0) throw new Error('ReplayGuard minimum TTL must be a non-negative safe integer');
     this.cleanup();
 
     if (this.seen.has(nonce)) {
       return false; // Replay detected
     }
 
+    const expiresAt = Date.now() + Math.max(this.ttlMs, minimumTtlMs);
+    if (!Number.isSafeInteger(expiresAt)) throw new Error('ReplayGuard expiry exceeds the safe clock range');
     this.seen.set(nonce, {
       nonce,
-      expiresAt: Date.now() + this.ttlMs,
+      expiresAt,
     });
 
     return true;
@@ -51,6 +55,7 @@ export class ReplayGuard {
    * Check if a nonce has been seen (without marking as used).
    */
   hasSeen(nonce: string): boolean {
+    this.cleanup();
     return this.seen.has(nonce);
   }
 
@@ -60,7 +65,7 @@ export class ReplayGuard {
   private cleanup(): void {
     const now = Date.now();
     for (const [key, entry] of this.seen) {
-      if (entry.expiresAt < now) {
+      if (entry.expiresAt <= now) {
         this.seen.delete(key);
       }
     }
@@ -85,6 +90,7 @@ export class ReplayGuard {
    * Get the number of tracked nonces.
    */
   get size(): number {
+    this.cleanup();
     return this.seen.size;
   }
 }
@@ -154,8 +160,8 @@ export class InMemoryAsyncReplayGuard implements ReplayGuardStore {
     this.guard = new ReplayGuard(ttlMs);
   }
 
-  async checkAndMark(nonce: string): Promise<boolean> {
-    return this.guard.check(nonce);
+  async checkAndMark(nonce: string, ttlMs?: number): Promise<boolean> {
+    return this.guard.check(nonce, ttlMs);
   }
 
   async remove(nonce: string): Promise<void> {

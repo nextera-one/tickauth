@@ -4,6 +4,10 @@ Server runtime for the TickAuth Temporal Authorization Protocol.
 
 Provides a **CapsuleStore**, framework-agnostic HTTP handlers, and the foundation for building TickAuth-enabled authorization servers.
 
+Current source1.2.1 is an unreleased patch, built against sibling SDK1.5.3 by the
+root workspace. The published npm server remains1.2.0. Publishing its OPP
+documentation does not deploy an authorization service or publish these patches.
+
 ## Install
 
 ```bash
@@ -104,3 +108,24 @@ class PostgresCapsuleStore implements CapsuleStore {
 | `@nextera.one/tickauth-cli` | CLI tools for development |
 
 More at [tickauth.org](https://tickauth.org)
+
+## CCE issuance policy in the prepared source
+
+`createCceProofHandler` requires a trusted subject-key resolver by default. Only
+prototype hosts should explicitly opt into `allowEmbeddedSubjectKey`. A request
+cannot widen the stored challenge's scope, constraints or policy hash, exceed the
+configured default TTL, or upgrade a single-use server policy into a session.
+Equal or narrower requests are supported. Signing precedes the atomic challenge
+claim; only the winner returns a capsule. Persistence after that claim is not a
+transaction with downstream credentials, so reconcile failures rather than
+blindly retrying issuance.
+
+The legacy optional CCE-to-standard `capsuleStore` adapter does not provide a
+complete CCE retrieval API. The standard capsule handler verifies `cps_b3_`
+artifacts, while CCE claims have their own signed `cce_b3_` format. The static OPP
+presence does not advertise this adapter as a production evidence service.
+
+The hosting application remains responsible for issued-challenge, key and issuer
+trust, action/audience policy, hardware assurance, session continuity, atomic
+persistent stores and business-effect consistency. These helpers remain
+experimental and are not a complete production authentication service.

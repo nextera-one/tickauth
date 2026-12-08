@@ -29,6 +29,7 @@ export class InMemoryCceChallengeStore implements CceChallengeStore {
 
   constructor(options?: { maxSize?: number }) {
     this.maxSize = options?.maxSize ?? 100_000;
+    if (!Number.isSafeInteger(this.maxSize) || this.maxSize <= 0) throw new Error('maxSize must be a positive safe integer');
   }
 
   async put(challenge: CceChallenge): Promise<void> {
@@ -42,11 +43,12 @@ export class InMemoryCceChallengeStore implements CceChallengeStore {
       }
     }
 
-    this.challenges.set(challenge.id, challenge);
+    this.challenges.set(challenge.id, structuredClone(challenge));
   }
 
   async get(challengeId: string): Promise<CceChallenge | null> {
-    return this.challenges.get(challengeId) ?? null;
+    const challenge = this.challenges.get(challengeId);
+    return challenge ? structuredClone(challenge) : null;
   }
 
   async consume(challengeId: string): Promise<boolean> {

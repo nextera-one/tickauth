@@ -1,3 +1,4 @@
+import { canonicalJson } from "./canonical-json";
 /**
  * TickAuth SDK - Capsule Creation
  * ---------------------------------
@@ -17,23 +18,7 @@ import type { CapsuleStatus, CapsuleType, TickAuthCapsule, TickAuthMode, TickAut
  * Canonical JSON serialization for hashing.
  * Keys are sorted recursively to ensure deterministic output.
  */
-function canonicalize(obj: unknown): string {
-  if (Array.isArray(obj)) {
-    return "[" + obj.map(canonicalize).join(",") + "]";
-  }
-  if (obj !== null && typeof obj === "object") {
-    const sorted = Object.keys(obj as object)
-      .sort()
-      .map(
-        (k) =>
-          JSON.stringify(k) +
-          ":" +
-          canonicalize((obj as Record<string, unknown>)[k]),
-      );
-    return "{" + sorted.join(",") + "}";
-  }
-  return JSON.stringify(obj);
-}
+const canonicalize = canonicalJson;
 
 /**
  * Compute blake3 content-addressed capsule ID.

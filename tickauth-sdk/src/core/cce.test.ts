@@ -119,3 +119,11 @@ describe("CCE capsule issuance", () => {
     ).rejects.toThrow("proof validation failed (CHALLENGE_MISMATCH)");
   });
 });
+
+// Transport removes optional undefined fields; proof hashes must remain stable.
+it("hashes an optional-kid proof identically before and after JSON transport", async () => {
+ const client=await createIdentity("client"); delete client.kid;
+ const challenge=createCceChallenge({sub:"user:alice",kid:"client",intent:"read",audience:"test",mode:"AGENT"});
+ const proof=await signChallenge(challenge,client);
+ expect(hashCceProof(proof)).toBe(hashCceProof(JSON.parse(JSON.stringify(proof))));
+});

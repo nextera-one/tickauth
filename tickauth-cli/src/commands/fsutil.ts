@@ -19,6 +19,14 @@ export function writeJsonFile(filePath: string, data: unknown): void {
   fs.writeFileSync(filePath, JSON.stringify(data, null, 2) + '\n');
 }
 
+/** New identity keys are private and never replace an existing identity/symlink. */
+export function writeSecretJsonFile(filePath: string, data: unknown): void {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
+  const descriptor = fs.openSync(filePath, 'wx', 0o600);
+  try { fs.writeFileSync(descriptor, JSON.stringify(data, null, 2) + '\n'); }
+  finally { fs.closeSync(descriptor); }
+}
+
 /**
  * Read a JSON file and parse it.
  */

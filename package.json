@@ -1,0 +1,21 @@
+{
+  "name": "tickauth-workspace",
+  "private": true,
+  "workspaces": [
+    "tickauth-sdk",
+    "tickauth-cli",
+    "tickauth-server"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "build": "npm run build --workspace @nextera.one/tickauth-sdk && npm run build --workspace @nextera.one/tickauth-cli && npm run build --workspace @nextera.one/tickauth-server",
+    "test": "vitest run",
+    "typecheck": "npm run typecheck --workspaces",
+    "check": "npm run build && npm run typecheck && npm test"
+  },
+  "devDependencies": {
+    "vitest": "4.1.12"
+  }
+}

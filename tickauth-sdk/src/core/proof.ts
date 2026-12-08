@@ -6,6 +6,7 @@ import { signEd25519 } from "./crypto";
  * Sign challenges to create authorization proofs.
  */
 import type { TickAuthChallenge, TickAuthIdentity, TickAuthProof } from "./types";
+import { validChallenge } from './validation';
 
 /**
  * Sign a challenge to create a proof.
@@ -23,7 +24,7 @@ export async function signChallenge(
   challenge: TickAuthChallenge,
   identity: TickAuthIdentity,
 ): Promise<TickAuthProof> {
-  if (!challenge.action || !challenge.action.trim()) {
+  if (!validChallenge(challenge)) {
     throw new Error("signChallenge: challenge.action must be non-empty");
   }
 
@@ -62,7 +63,7 @@ export function createProofFromSignature(
   publicKeyHex: string,
   options?: { kid?: string; interactionType?: "touch" | "pin" | "biometric" },
 ): TickAuthProof {
-  if (!challenge.action || !challenge.action.trim()) {
+  if (!validChallenge(challenge)) {
     throw new Error(
       "createProofFromSignature: challenge.action must be non-empty",
     );

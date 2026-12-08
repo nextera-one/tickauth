@@ -2,6 +2,7 @@ import { getDefaultReplayGuard, ReplayGuard, type ReplayGuardStore } from "./rep
 import { getCurrentTick, serializeProofPayload } from "./challenge";
 import { createCapsule } from "./capsule";
 import { verifyEd25519 } from "./crypto";
+import { isDateTick, isKey, isText, validChallenge, validProof } from "./validation";
 /**
  * TickAuth SDK - Proof Verification
  * ----------------------------------
@@ -57,20 +58,12 @@ export interface VerifyOptions {
   singleUse?: boolean;
 }
 
-function buildReplayKey(
-  proof: TickAuthProof,
-  replayScope: ReplayScope,
-): string {
-  const base = `${proof.challenge.id}|${proof.challenge.nonce}|${proof.challenge.action}|${proof.challenge.mode}`;
-  if (replayScope === "nonce") {
-    return `nonce|${proof.challenge.nonce}`;
-  }
-
-  if (replayScope === "challenge") {
-    return `challenge|${base}`;
-  }
-
-  return `proof|${base}|${proof.tick}|${proof.sig.publicKeyHex}|${proof.sig.sigHex}`;
+function buildReplayKey(proof: TickAuthProof, replayScope: ReplayScope, verifiedKey: string): string {
+  const base = [proof.challenge.id, proof.challenge.nonce.toLowerCase(), proof.challenge.action, proof.challenge.mode];
+  if (replayScope === 'nonce') return JSON.stringify(['nonce', proof.challenge.nonce.toLowerCase()]);
+  if (replayScope === 'challenge') return JSON.stringify(['challenge', ...base]);
+  // Unsigned key/kid/interaction fields cannot create a new proof identity.
+  return JSON.stringify(['proof', ...base, proof.tick, verifiedKey.toLowerCase(), proof.sig.sigHex.toLowerCase()]);
 }
 
 /**
@@ -98,17 +91,26 @@ export async function verifyProof(
   proof: TickAuthProof,
   options: VerifyOptions = {},
 ): Promise<VerifyResult> {
-  if (
-    !proof?.challenge ||
-    !proof?.sig ||
-    typeof proof.tick !== "number" ||
-    !proof.signedAt
-  ) {
+  if (!validProof(proof)) {
     return {
       ok: false,
       error: "INVALID_PROOF",
       message: "Malformed proof payload",
     };
+  }
+
+  const currentTick = options.currentTick ?? getCurrentTick();
+  const clearanceDurationMs = options.clearanceDurationMs ?? 60000;
+  const capsuleValidityMs = options.capsuleValidityMs ?? clearanceDurationMs;
+  const replayScope = options.replayScope ?? 'proof';
+  const positiveDuration = (value: number) => Number.isSafeInteger(value) && value > 0 && isDateTick(currentTick + value);
+  if (!isDateTick(currentTick) || !positiveDuration(clearanceDurationMs) || !positiveDuration(capsuleValidityMs)
+      || !['proof', 'nonce', 'challenge'].includes(replayScope)
+      || (options.publicKeyHex !== undefined && !isKey(options.publicKeyHex))
+      || (options.expectedAction !== undefined && !isText(options.expectedAction))
+      || (options.expectedMode !== undefined && !['PASSKEY','ATTESTED','PRESENCE','OFFLINE','AGENT'].includes(options.expectedMode))
+      || (options.presenceParentCapsuleId !== undefined && !isText(options.presenceParentCapsuleId))) {
+    return { ok: false, error: 'INVALID_PROOF', message: 'Invalid verifier policy or clock options' };
   }
 
   if (
@@ -155,10 +157,11 @@ export async function verifyProof(
         "No trusted public key provided. Refusing to trust embedded key.",
     };
   }
+  const verifiedKey = publicKeyHex ?? proof.sig.publicKeyHex;
+  if (verifiedKey.toLowerCase() !== proof.sig.publicKeyHex.toLowerCase()) {
+    return { ok: false, error: 'INVALID_PROOF', message: 'Proof key does not match the trusted verification key' };
+  }
   const replayGuard = options.replayGuard ?? getDefaultReplayGuard();
-  const replayScope = options.replayScope ?? "proof";
-  const currentTick = options.currentTick ?? getCurrentTick();
-  const clearanceDurationMs = options.clearanceDurationMs ?? 60000;
 
   // 1. Check signature
   const message = serializeProofPayload(
@@ -170,7 +173,7 @@ export async function verifyProof(
   const sigValid = await verifyEd25519(
     message,
     proof.sig.sigHex,
-    publicKeyHex ?? proof.sig.publicKeyHex,
+    verifiedKey,
   );
   if (!sigValid) {
     const capsule = createCapsule({
@@ -221,6 +224,12 @@ export async function verifyProof(
     };
   }
 
+  // Check verifier time too: a proof signed in-window does not extend the challenge.
+  if (currentTick < window.tickStart - drift || currentTick > window.tickEnd + drift) {
+    const capsule = createCapsule({ proof, status: 'expired', reason: 'OUTSIDE_WINDOW_CURRENT_TIME' });
+    return { ok: false, error: 'OUTSIDE_WINDOW', message: 'Challenge is outside its validity window', capsule, capsule_id: capsule.capsule_id };
+  }
+
   // 3. Check current time is not too far from proof time
   const timeDiff = Math.abs(currentTick - proof.tick);
   if (timeDiff > window.tickEnd - window.tickStart + drift) {
@@ -237,28 +246,6 @@ export async function verifyProof(
       capsule,
       capsule_id: capsule.capsule_id,
     };
-  }
-
-  // 4. Check for replay
-  if (!options.skipReplayCheck) {
-    const replayKey = buildReplayKey(proof, replayScope);
-    const isNewNonce = options.asyncReplayGuard
-      ? await options.asyncReplayGuard.checkAndMark(replayKey)
-      : replayGuard.check(replayKey);
-    if (!isNewNonce) {
-      const capsule = createCapsule({
-        proof,
-        status: "replay_rejected",
-        reason: "NONCE_ALREADY_USED",
-      });
-      return {
-        ok: false,
-        error: "REPLAY_DETECTED",
-        message: "This proof has already been used",
-        capsule,
-        capsule_id: capsule.capsule_id,
-      };
-    }
   }
 
   // 5. Enforce PRESENCE mode parent capsule requirement
@@ -282,6 +269,29 @@ export async function verifyProof(
     };
   }
 
+  // 4. Check for replay
+  if (!options.skipReplayCheck) {
+    const replayKey = buildReplayKey(proof, replayScope, verifiedKey);
+    const minimumTtlMs = Math.max(1, window.tickEnd + drift - currentTick + 1);
+    const isNewNonce = options.asyncReplayGuard
+      ? await options.asyncReplayGuard.checkAndMark(replayKey, minimumTtlMs)
+      : replayGuard.check(replayKey, minimumTtlMs);
+    if (!isNewNonce) {
+      const capsule = createCapsule({
+        proof,
+        status: "replay_rejected",
+        reason: "NONCE_ALREADY_USED",
+      });
+      return {
+        ok: false,
+        error: "REPLAY_DETECTED",
+        message: "This proof has already been used",
+        capsule,
+        capsule_id: capsule.capsule_id,
+      };
+    }
+  }
+
   // 6. Create clearance (kept for backward compatibility)
   const clearance: TickAuthClearance = {
     granted: true,
@@ -303,7 +313,7 @@ export async function verifyProof(
     capsuleType: options.capsuleType,
     validFrom: new Date(currentTick).toISOString(),
     validUntil: new Date(
-      currentTick + (options.capsuleValidityMs ?? clearanceDurationMs),
+      currentTick + capsuleValidityMs,
     ).toISOString(),
     issuerDeviceId: options.issuerDeviceId,
     subjectDeviceId: options.subjectDeviceId,
@@ -329,11 +339,9 @@ export function isProofInWindow(
   currentTick?: number,
 ): boolean {
   const tick = currentTick ?? getCurrentTick();
+  if (!validChallenge(proof?.challenge) || !isDateTick(proof?.tick) || !isDateTick(tick)) return false;
   const { window } = proof.challenge;
   const drift = window.maxDriftMs ?? 1000;
-
-  return (
-    proof.tick >= window.tickStart - drift &&
-    proof.tick <= window.tickEnd + drift
-  );
+  return proof.tick >= window.tickStart - drift && proof.tick <= window.tickEnd + drift
+    && tick >= window.tickStart - drift && tick <= window.tickEnd + drift;
 }

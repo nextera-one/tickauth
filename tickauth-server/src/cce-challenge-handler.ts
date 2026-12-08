@@ -67,7 +67,7 @@ export function createCceChallengeHandler(
   return async function cceChallengeHandler(
     body: unknown,
   ): Promise<CceChallengeHandlerResponse> {
-    if (!body || typeof body !== "object") {
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
       return {
         status: 400,
         body: {
@@ -80,10 +80,10 @@ export function createCceChallengeHandler(
 
     const input = body as Partial<CceChallengeCreateRequest>;
     if (
-      !input.sub?.trim() ||
-      !input.kid?.trim() ||
-      !input.intent?.trim() ||
-      !input.audience?.trim()
+      typeof input.sub !== 'string' || !input.sub.trim() ||
+      typeof input.kid !== 'string' || !input.kid.trim() ||
+      typeof input.intent !== 'string' || !input.intent.trim() ||
+      typeof input.audience !== 'string' || !input.audience.trim()
     ) {
       return {
         status: 400,
@@ -95,7 +95,8 @@ export function createCceChallengeHandler(
       };
     }
 
-    const challenge = createCceChallenge({
+    let challenge: CceChallenge;
+    try { challenge = createCceChallenge({
       sub: input.sub,
       kid: input.kid,
       intent: input.intent,
@@ -109,7 +110,9 @@ export function createCceChallengeHandler(
       tickIndex: input.tickIndex,
       tickTps: input.tickTps,
       tickProfile: input.tickProfile,
-    });
+    }); } catch (error) {
+      return { status: 400, body: { ok: false, error: 'INVALID_REQUEST', message: (error as Error).message } };
+    }
 
     await store.put(challenge);
 

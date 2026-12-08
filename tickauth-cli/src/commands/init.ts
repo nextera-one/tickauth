@@ -2,7 +2,7 @@ import { Command } from 'commander';
 import chalk from 'chalk';
 
 import { generateEd25519Keypair, bytesToHex } from '@nextera.one/tickauth-sdk';
-import { writeJsonFile } from './fsutil';
+import { writeSecretJsonFile } from './fsutil';
 
 export const initCommand = new Command('init')
   .description('Create a TickAuth identity keypair (ed25519)')
@@ -23,7 +23,7 @@ export const initCommand = new Command('init')
       createdAt: new Date().toISOString(),
     };
 
-    writeJsonFile(String(options.out), identity);
+    writeSecretJsonFile(String(options.out), identity);
 
     console.log(chalk.green('✅ TickAuth identity created'));
     console.log(`Wrote: ${options.out}`);

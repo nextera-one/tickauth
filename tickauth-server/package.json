@@ -1,7 +1,7 @@
 {
   "name": "@nextera.one/tickauth-server",
-  "version": "1.2.0",
-  "description": "TickAuth server runtime — capsule store, retrieval, and delegation foundations",
+  "version": "1.2.1",
+  "description": "TickAuth server runtime \u2014 capsule store, retrieval, and delegation foundations",
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
@@ -19,7 +19,8 @@
   "scripts": {
     "build": "tsup",
     "dev": "tsup --watch",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "npm --prefix .. test -- tickauth-server/src"
   },
   "keywords": [
     "tickauth",
@@ -31,7 +32,7 @@
   "author": "Nextera.one",
   "license": "MIT",
   "dependencies": {
-    "@nextera.one/tickauth-sdk": "^1.4.0"
+    "@nextera.one/tickauth-sdk": "^1.5.3"
   },
   "devDependencies": {
     "tsup": "^8.0.0",

@@ -92,6 +92,7 @@ export class InMemoryCapsuleStore implements CapsuleStore {
 
   constructor(options?: { maxSize?: number }) {
     this.maxSize = options?.maxSize ?? 100_000;
+    if (!Number.isSafeInteger(this.maxSize) || this.maxSize <= 0) throw new Error('maxSize must be a positive safe integer');
   }
 
   async put(capsule: TickAuthCapsule): Promise<void> {
@@ -99,13 +100,14 @@ export class InMemoryCapsuleStore implements CapsuleStore {
     if (this.store.size >= this.maxSize) {
       // Evict the oldest entry (first inserted key)
       const oldest = this.store.keys().next().value;
-      if (oldest !== undefined) this.store.delete(oldest);
+      if (oldest !== undefined) { this.store.delete(oldest); this.lifecycle.delete(oldest); }
     }
-    this.store.set(capsule.capsule_id, capsule);
+    this.store.set(capsule.capsule_id, structuredClone(capsule));
   }
 
   async get(capsule_id: string): Promise<TickAuthCapsule | null> {
-    return this.store.get(capsule_id) ?? null;
+    const capsule = this.store.get(capsule_id);
+    return capsule ? structuredClone(capsule) : null;
   }
 
   async has(capsule_id: string): Promise<boolean> {
@@ -135,7 +137,7 @@ export class InMemoryCapsuleStore implements CapsuleStore {
 
     const offset = filters.offset ?? 0;
     const limit = filters.limit ?? 100;
-    return results.slice(offset, offset + limit);
+    return structuredClone(results.slice(offset, offset + limit));
   }
 
   /** Current count of stored capsules */

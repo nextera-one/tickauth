@@ -7,6 +7,7 @@ import { ulid } from "ulid";
 
 import { generateNonce } from "./crypto";
 import type { CreateChallengeOptions, TickAuthChallenge, TickWindow } from "./types";
+import { validChallenge } from './validation';
 
 /**
  * Get current tick (milliseconds since epoch).
@@ -35,12 +36,12 @@ export function getCurrentTick(): number {
 export function createChallenge(
   options: CreateChallengeOptions,
 ): TickAuthChallenge {
-  if (!options.action || !options.action.trim()) {
+  if (typeof options?.action !== 'string' || !options.action.trim()) {
     throw new Error("createChallenge: action is required");
   }
 
   if (
-    !Number.isFinite(options.windowMs ?? 30000) ||
+    !Number.isSafeInteger(options.windowMs ?? 30000) ||
     (options.windowMs ?? 30000) <= 0
   ) {
     throw new Error("createChallenge: windowMs must be a positive number");
@@ -48,7 +49,7 @@ export function createChallenge(
 
   if (
     options.tickIndex !== undefined &&
-    (!Number.isInteger(options.tickIndex) || options.tickIndex < 0)
+    (!Number.isSafeInteger(options.tickIndex) || options.tickIndex < 0)
   ) {
     throw new Error(
       "createChallenge: tickIndex must be a non-negative integer",
@@ -85,11 +86,12 @@ export function createChallenge(
   if (options.ctx) challenge.ctx = options.ctx;
   if (options.subjectPublicKeyHex)
     challenge.subject_public_key_hex = options.subjectPublicKeyHex;
-  if (options.tickIndex) challenge.tickIndex = options.tickIndex;
+  if (options.tickIndex !== undefined) challenge.tickIndex = options.tickIndex;
   if (options.tickTps) challenge.tickTps = options.tickTps;
   if (options.tickProfile) challenge.tickProfile = options.tickProfile;
   if (options.driftPolicy) challenge.driftPolicy = options.driftPolicy;
 
+  if (!validChallenge(challenge)) throw new Error('createChallenge: invalid challenge fields or window');
   return challenge;
 }
 
@@ -108,7 +110,7 @@ export function serializeChallenge(challenge: TickAuthChallenge): Uint8Array {
         .reduce((acc, key) => {
           acc[key] = deepSort(obj[key]);
           return acc;
-        }, {} as any);
+        }, Object.create(null) as any);
     }
     return obj;
   }

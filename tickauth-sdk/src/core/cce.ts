@@ -1,3 +1,4 @@
+import { canonicalJson } from "./canonical-json";
 /**
  * TickAuth CCE — Capsule-Carried Encryption Extensions
  *
@@ -17,6 +18,7 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { ulid } from "ulid";
 
 import { getCurrentTick, serializeProofPayload } from "./challenge";
+import { isDateTick, isKey, isRecord, isText, isTick, validChallenge, validProof } from "./validation";
 import { generateNonce, signEd25519, verifyEd25519 } from "./crypto";
 import type { TickAuthChallenge, TickAuthIdentity, TickAuthMode, TickAuthProof, TickWindow } from "./types";
 
@@ -87,6 +89,23 @@ export interface CceChallenge extends TickAuthChallenge {
   cce_constraints?: CceCapsuleConstraints;
   /** Policy hash */
   cce_policy_hash?: string;
+}
+
+function validConstraints(value: unknown): value is CceCapsuleConstraints {
+  if (!isRecord(value)) return false;
+  if (Object.keys(value).some(key => !['max_payload_bytes','ip_allow','device_allow','country_allow'].includes(key))) return false;
+  if (value.max_payload_bytes !== undefined && !isTick(value.max_payload_bytes)) return false;
+  return ['ip_allow','device_allow','country_allow'].every(key => value[key] === undefined
+    || Array.isArray(value[key]) && (value[key] as unknown[]).every(isText));
+}
+function validCceChallenge(value: unknown): value is CceChallenge {
+  if (!validChallenge(value)) return false;
+  const c = value as CceChallenge;
+  return c.cce_ver === CCE_VERSION && c.cce_intent === c.action && isText(c.sub)
+    && isText(c.cce_kid) && isText(c.cce_audience)
+    && (c.cce_scope === undefined || Array.isArray(c.cce_scope) && c.cce_scope.every(isText))
+    && (c.cce_constraints === undefined || validConstraints(c.cce_constraints))
+    && (c.cce_policy_hash === undefined || isText(c.cce_policy_hash));
 }
 
 /**
@@ -192,7 +211,7 @@ export function createCceChallenge(options: CceChallengeOptions): CceChallenge {
     window.tpsEnd = options.tickTps;
   }
 
-  return {
+  const challenge: CceChallenge = {
     v: 1,
     id: ulid(),
     action: options.intent,
@@ -202,7 +221,7 @@ export function createCceChallenge(options: CceChallengeOptions): CceChallenge {
     iat: new Date(now).toISOString(),
     ...(options.rp ? { rp: options.rp } : {}),
     sub: options.sub,
-    ...(options.tickIndex ? { tickIndex: options.tickIndex } : {}),
+    ...(options.tickIndex !== undefined ? { tickIndex: options.tickIndex } : {}),
     ...(options.tickTps ? { tickTps: options.tickTps } : {}),
     ...(options.tickProfile ? { tickProfile: options.tickProfile } : {}),
 
@@ -215,6 +234,8 @@ export function createCceChallenge(options: CceChallengeOptions): CceChallenge {
     ...(options.constraints ? { cce_constraints: options.constraints } : {}),
     ...(options.policyHash ? { cce_policy_hash: options.policyHash } : {}),
   };
+  if (!validCceChallenge(challenge)) throw new Error("createCceChallenge: invalid challenge fields or window");
+  return challenge;
 }
 
 /**
@@ -265,23 +286,7 @@ export async function verifyCceChallengeSignature(
 /**
  * Canonical JSON for deterministic hashing.
  */
-export function canonicalizeCcePayload(obj: unknown): string {
-  if (Array.isArray(obj)) {
-    return "[" + obj.map(canonicalizeCcePayload).join(",") + "]";
-  }
-  if (obj !== null && typeof obj === "object") {
-    const sorted = Object.keys(obj as object)
-      .sort()
-      .map(
-        (k) =>
-          JSON.stringify(k) +
-          ":" +
-          canonicalizeCcePayload((obj as Record<string, unknown>)[k]),
-      );
-    return "{" + sorted.join(",") + "}";
-  }
-  return JSON.stringify(obj);
-}
+export function canonicalizeCcePayload(obj: unknown): string { return canonicalJson(obj); }
 
 /**
  * Compute content-addressed capsule ID from claims (excluding capsule_id and issuer_sig).
@@ -356,13 +361,7 @@ export async function verifyCceProofForChallenge(
   challenge: CceChallenge,
   options: VerifyCceProofOptions = {},
 ): Promise<VerifyCceProofResult> {
-  if (
-    !proof?.challenge ||
-    !proof?.sig?.sigHex ||
-    !proof?.sig?.publicKeyHex ||
-    typeof proof.tick !== "number" ||
-    !proof.signedAt
-  ) {
+  if (!validProof(proof) || !validCceChallenge(challenge)) {
     return {
       ok: false,
       code: "MALFORMED_PROOF",
@@ -418,6 +417,13 @@ export async function verifyCceProofForChallenge(
   }
 
   const verifyKey = trustedKey ?? proof.sig.publicKeyHex;
+  if (!isKey(verifyKey) || verifyKey.toLowerCase() !== proof.sig.publicKeyHex.toLowerCase()) {
+    return { ok: false, code: 'INVALID_SIGNATURE', message: 'Proof signer does not match the trusted subject key' };
+  }
+  if (options.currentTickMs !== undefined && !isDateTick(options.currentTickMs)) {
+    return { ok: false, code: 'MALFORMED_PROOF', message: 'Invalid verifier clock' };
+  }
+
   const signPayload = serializeProofPayload(
     proof.challenge,
     proof.tick,
@@ -515,9 +521,9 @@ export async function issueCceCapsule(
   options: IssueCceCapsuleOptions,
 ): Promise<CceCapsuleClaims> {
   const { proof, challenge, issuerIdentity } = options;
-  if (challenge.cce_ver !== CCE_VERSION) {
+  if (!validCceChallenge(challenge)) {
     throw new Error(
-      `issueCceCapsule: unsupported challenge version ${challenge.cce_ver}`,
+      "issueCceCapsule: invalid CCE challenge",
     );
   }
 
@@ -540,7 +546,7 @@ export async function issueCceCapsule(
 
   const nowSeconds = Math.floor(Date.now() / 1000);
   const ttl = options.ttlSeconds ?? 60;
-  if (!Number.isFinite(ttl) || ttl <= 0) {
+  if (!Number.isSafeInteger(ttl) || ttl <= 0 || !isDateTick((nowSeconds + ttl) * 1000)) {
     throw new Error("issueCceCapsule: ttlSeconds must be a positive number");
   }
 

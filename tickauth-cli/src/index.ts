@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import { Command } from 'commander';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 import { initCommand } from './commands/init';
 import { challengeCommand } from './commands/challenge';
@@ -14,7 +16,7 @@ const program = new Command();
 program
   .name('tickauth')
   .description('TickAuth CLI - Temporal Authorization Protocol')
-  .version('1.0.0');
+  .version((JSON.parse(readFileSync(resolve(__dirname, '../package.json'), 'utf8')) as {version: string}).version);
 
 program.addCommand(initCommand);
 program.addCommand(challengeCommand);
@@ -24,7 +26,10 @@ program.addCommand(modesCommand);
 program.addCommand(inspectCommand);
 program.addCommand(capsuleCommand);
 
-program.parse(process.argv);
+void program.parseAsync(process.argv).catch((error: Error) => {
+  console.error('TickAuth:', error.message);
+  process.exitCode = 1;
+});
 
 if (!process.argv.slice(2).length) {
   program.outputHelp();
