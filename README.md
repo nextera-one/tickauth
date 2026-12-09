@@ -9,6 +9,18 @@ The prepared OPP documentation presence is
 separate website repository's canonical OPP record. This repository is public;
 the legacy website source remains restricted.
 
+## Current focus
+
+Keep the signed challenge → proof → standard capsule flow and its key, action,
+time and replay checks. Existing consumers, including SoftID's standard capsule
+path, keep their APIs and wire formats. Verifier hardening remains core work;
+published packages do not gain unreleased source fixes through documentation.
+
+New CCE issuer/authority services, lifecycle-platform expansion and separate
+Needle/tick-profile products are paused. Existing experimental helpers and
+research references remain documented, without becoming additional services or
+assurance claims. Mode labels do not implement passkeys or device attestation.
+
 ## Build the source together
 
 Use Node22.12 or newer. The private root workspace resolves the patched sibling
