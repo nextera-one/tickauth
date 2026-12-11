@@ -85,8 +85,8 @@ verifyProof(proof: TickAuthProof, options?: VerifyOptions): Promise<VerifyResult
 
 ## Implementation and trust boundaries
 
-Source1.5.3 contains unreleased verifier hardening; published npm1.5.2 is a
-separate artifact. No npm release is made by the OPP presence migration.
+Verification binds signed challenge bytes to a configured trusted key, time
+window and replay identity. These checks remain separate from application policy.
 
 The host must bind proofs to its issued challenges and trusted signer, expected
 action and assurance policy. Replay scope defaults to one verified proof;

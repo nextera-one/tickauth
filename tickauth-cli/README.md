@@ -4,9 +4,6 @@ Command-line interface for the **TickAuth Temporal Authorization Protocol**.
 
 ## Installation
 
-Current source1.3.1 is an unreleased patch. Build it with the root workspace
-`npm ci --ignore-scripts && npm run build`; the npm artifact below remains1.3.0.
-
 ```bash
 npm install -g @nextera.one/tickauth-cli
 ```
@@ -21,7 +18,7 @@ tickauth init [--out <path>] [--kid <kid>]
 
 Creates an Ed25519 keypair for signing TickAuth proofs.
 
-The prepared patch creates a new identity exclusively with mode0600 and private
+New identities are created exclusively with mode0600 and private
 new parent directories. It refuses to overwrite an existing identity or follow
 an existing symlink. Back up identity keys separately and keep them out of Git.
 

@@ -4,9 +4,9 @@ Server runtime for the TickAuth Temporal Authorization Protocol.
 
 Provides a **CapsuleStore**, framework-agnostic HTTP handlers, and the foundation for building TickAuth-enabled authorization servers.
 
-Current source1.2.1 is an unreleased patch, built against sibling SDK1.5.3 by the
-root workspace. The published npm server remains1.2.0. Publishing its OPP
-documentation does not deploy an authorization service or publish these patches.
+This package provides local handler and store primitives. A hosting application
+configures trust, persistence and policy; installing the package does not deploy
+an authentication service.
 
 ## Install
 
@@ -109,7 +109,7 @@ class PostgresCapsuleStore implements CapsuleStore {
 
 More at [TickAuth documentation](https://tickauth.openat.nextera.one/)
 
-## CCE issuance policy in the prepared source
+## CCE issuance policy
 
 `createCceProofHandler` requires a trusted subject-key resolver by default. Only
 prototype hosts should explicitly opt into `allowEmbeddedSubjectKey`. A request
