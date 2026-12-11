@@ -107,7 +107,7 @@ class PostgresCapsuleStore implements CapsuleStore {
 | `@nextera.one/tickauth-server` | Server runtime (this package) |
 | `@nextera.one/tickauth-cli` | CLI tools for development |
 
-More at [tickauth.org](https://tickauth.org)
+More at [TickAuth documentation](https://tickauth.openat.nextera.one/)
 
 ## CCE issuance policy in the prepared source
 

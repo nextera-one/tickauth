@@ -14,13 +14,16 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "build": "tsup",
     "dev": "tsup --watch",
     "typecheck": "tsc --noEmit",
-    "test": "npm --prefix .. test -- tickauth-server/src"
+    "test": "npm --prefix .. test -- tickauth-server/src",
+    "prepublishOnly": "npm run build"
   },
   "keywords": [
     "tickauth",

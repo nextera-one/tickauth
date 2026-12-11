@@ -16,14 +16,16 @@ import {
   signChallenge,
   verifyProof,
   generateEd25519Keypair,
+  bytesToHex,
+  type TickAuthIdentity,
 } from '@nextera.one/tickauth-sdk';
 
 // 1. Generate an identity (one-time setup)
 const { privateKey, publicKey } = await generateEd25519Keypair();
-const identity = {
+const identity: TickAuthIdentity = {
   alg: 'ed25519',
-  privateKeyHex: Buffer.from(privateKey).toString('hex'),
-  publicKeyHex: Buffer.from(publicKey).toString('hex'),
+  privateKeyHex: bytesToHex(privateKey),
+  publicKeyHex: bytesToHex(publicKey),
   createdAt: new Date().toISOString(),
 };
 
